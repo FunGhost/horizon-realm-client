@@ -1,0 +1,62 @@
+name: Watch Horizon Upstream Releases
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  check-upstream:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check latest Horizon launcher release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 - <<'PY'
+          import json, urllib.request, pathlib, subprocess
+
+          url = "https://api.github.com/repos/horizon-rust/horizon/releases?per_page=20"
+          req = urllib.request.Request(url, headers={"User-Agent": "horizon-realm-watcher"})
+          with urllib.request.urlopen(req, timeout=20) as r:
+              releases = json.loads(r.read().decode("utf-8"))
+
+          latest_launcher = next((x for x in releases if not x["prerelease"] and x["tag_name"].startswith("launcher@")), None)
+          if not latest_launcher:
+              print("No stable launcher release found.")
+              raise SystemExit(0)
+
+          new_tag = latest_launcher["tag_name"]
+          p = pathlib.Path("manifests/versions.json")
+          data = json.loads(p.read_text(encoding="utf-8"))
+          changed = False
+          for prof in data["profiles"]:
+              if prof["id"] == "roguelike-dev" and prof.get("horizon_launcher_tag") != new_tag:
+                  prof["horizon_launcher_tag"] = new_tag
+                  prof["launcher_release_url"] = latest_launcher["html_url"]
+                  changed = True
+
+          if not changed:
+              print(f"Already up to date: {new_tag}")
+              raise SystemExit(0)
+
+          p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+          print(f"Updated roguelike-dev to {new_tag}")
+          subprocess.check_call(["git", "config", "user.name", "github-actions[bot]"])
+          subprocess.check_call(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"])
+          branch = f"upstream/{new_tag.replace('@', '-')}"
+          subprocess.check_call(["git", "checkout", "-B", branch])
+          subprocess.check_call(["git", "add", "manifests/versions.json"])
+          subprocess.check_call(["git", "commit", "-m", f"chore: bump roguelike-dev Horizon launcher to {new_tag}"])
+          subprocess.check_call(["git", "push", "-f", "origin", branch])
+          subprocess.run([
+              "gh", "pr", "create", "--base", "main", "--head", branch,
+              "--title", f"Upstream Horizon update: {new_tag}",
+              "--body", f"Detected new stable Horizon release [`{new_tag}`]({latest_launcher['html_url']}).\n\nUpdated only `roguelike-dev` profile first for testing before promoting to `stable`."
+          ], check=False)
+          PY

@@ -1,0 +1,33 @@
+name: Validate Manifests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate JSON manifests & SHA-256 format
+        run: |
+          python3 - <<'PY'
+          import json, re, pathlib
+
+          versions = json.loads(pathlib.Path("manifests/versions.json").read_text(encoding="utf-8"))
+          assert versions.get("schema_version") == 1, "versions schema_version must be 1"
+          ids = [p["id"] for p in versions["profiles"]]
+          assert versions["default_profile"] in ids, "default_profile missing from profiles"
+          assert len(ids) == len(set(ids)), "duplicate profile ids"
+
+          mods = json.loads(pathlib.Path("manifests/mods.json").read_text(encoding="utf-8"))
+          assert mods.get("schema_version") == 1, "mods schema_version must be 1"
+          sha_re = re.compile(r"^[0-9a-f]{64}$")
+          for m in mods["mods"]:
+              for key in ("id", "name", "version", "url", "sha256"):
+                  assert m.get(key), f"mod missing {key}: {m}"
+              assert sha_re.match(m["sha256"]), f"invalid sha256 for {m['id']}"
+              assert m["url"].startswith("https://"), f"mod url must be https: {m['url']}"
+          print(f"OK: {len(versions['profiles'])} profiles, {len(mods['mods'])} mods validated.")
+          PY

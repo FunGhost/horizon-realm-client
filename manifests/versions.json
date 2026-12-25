@@ -1,0 +1,43 @@
+{
+  "schema_version": 1,
+  "project": "Horizon Realm",
+  "server_address": "mc.bms-creator.ru:25565",
+  "portal_url": "https://mc.bms-creator.ru",
+  "upstream_repo": "horizon-rust/horizon",
+  "default_profile": "stable",
+  "profiles": [
+    {
+      "id": "stable",
+      "label": "Stable (Основной)",
+      "channel": "stable",
+      "minecraft_version": "26.4.1",
+      "horizon_launcher_tag": "launcher@0.2.131",
+      "horizon_server_tag": "nightly-2026-12-25-0342a42",
+      "launcher_release_url": "https://github.com/horizon-rust/horizon/releases/tag/launcher%400.2.131",
+      "mods_manifest": "manifests/mods.json",
+      "notes": "Основная проверенная версия для входа в lobby, RPG и Roguelike."
+    },
+    {
+      "id": "rpg-beta",
+      "label": "RPG Beta",
+      "channel": "beta",
+      "minecraft_version": "26.4.1",
+      "horizon_launcher_tag": "launcher@0.2.131",
+      "horizon_server_tag": "nightly-2026-12-25-0342a42",
+      "launcher_release_url": "https://github.com/horizon-rust/horizon/releases/tag/launcher%400.2.131",
+      "mods_manifest": "manifests/mods.json",
+      "notes": "Канал для тестирования обновлений мира RPG."
+    },
+    {
+      "id": "roguelike-dev",
+      "label": "Roguelike Dev",
+      "channel": "dev",
+      "minecraft_version": "26.4.1",
+      "horizon_launcher_tag": "launcher@0.2.131",
+      "horizon_server_tag": "nightly-2026-12-25-0342a42",
+      "launcher_release_url": "https://github.com/horizon-rust/horizon/releases/tag/launcher%400.2.131",
+      "mods_manifest": "manifests/mods.json",
+      "notes": "Канал для тестирования новых механик и забегов Roguelike."
+    }
+  ]
+}
