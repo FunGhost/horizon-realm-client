@@ -33,9 +33,9 @@
       "label": "Roguelike Dev",
       "channel": "dev",
       "minecraft_version": "26.4.1",
-      "horizon_launcher_tag": "launcher@0.2.131",
+      "horizon_launcher_tag": "launcher@0.2.140",
       "horizon_server_tag": "nightly-2026-12-25-0342a42",
-      "launcher_release_url": "https://github.com/horizon-rust/horizon/releases/tag/launcher%400.2.131",
+      "launcher_release_url": "https://github.com/horizon-rust/horizon/releases/tag/launcher%400.2.140",
       "mods_manifest": "manifests/mods.json",
       "notes": "Канал для тестирования новых механик и забегов Roguelike."
     }
