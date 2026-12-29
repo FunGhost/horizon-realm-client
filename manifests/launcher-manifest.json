@@ -2,7 +2,7 @@
   "schema_version": 1,
   "project": "Horizon Realm",
   "channel": "stable",
-  "updated_at": "2026-12-29T17:45:00Z",
+  "updated_at": "2026-12-29T19:12:02Z",
   "server_address": "mc.bms-creator.ru:25565",
   "portal_url": "https://mc.bms-creator.ru",
   "status_api": "https://mc.bms-creator.ru/api/status",
@@ -40,50 +40,65 @@
       "name": "dmyx's Mob Health Bars",
       "source": "https://github.com/kkiras/dmyxs-mob-health-bars",
       "category": "hud",
-      "enabled": false,
-      "url": "",
-      "sha256": "",
-      "note": "Кандидат на включение: полоски HP и брони над мобами."
+      "enabled": true,
+      "url": "https://mc.bms-creator.ru/packs/mods/dmyxs_mob_health_bars-0.7.0.hmod",
+      "sha256": "424098e128935101b0d7dff26c14854992bbd197261c38b77db8605c52590bcd",
+      "note": "Проверен (API 0.2, WASM sandbox): полоски HP и брони над мобами.",
+      "version": "0.7.0",
+      "filename": "dmyxs_mob_health_bars-0.7.0.hmod",
+      "kind": "wasm"
     },
     {
       "id": "jeremyseqsdamageindicators",
       "name": "JeremySeq's Damage Indicators",
       "source": "https://github.com/ItsTheLemon/horizon-damage-indicators",
       "category": "hud",
-      "enabled": false,
-      "url": "",
-      "sha256": "",
-      "note": "Кандидат на включение: цифры урона и стрелка направления удара."
+      "enabled": true,
+      "url": "https://mc.bms-creator.ru/packs/mods/jeremyseqsdamageindicators-2.3.1-h1.hmod",
+      "sha256": "1c783288726066c3cab704974a3506123d95d50b7209800cb3c1183cc73e836e",
+      "note": "Проверен (точно под build 0342a42 / 26.4.1): цифры урона и направление удара.",
+      "version": "2.3.1-h1",
+      "filename": "jeremyseqsdamageindicators-2.3.1-h1.hmod",
+      "kind": "native-26.4.1"
     },
     {
       "id": "jade_horizon",
       "name": "Jade for Horizon",
       "source": "https://github.com/Pierddev/jade-horizon",
       "category": "hud",
-      "enabled": false,
-      "url": "",
-      "sha256": "",
-      "note": "Кандидат на включение: подсказка блока/моба под прицелом."
+      "enabled": true,
+      "url": "https://mc.bms-creator.ru/packs/mods/jade_horizon-0.1.4.hmod",
+      "sha256": "d6b2738f4410564941aff263f8f552b2fa22805f3bb45051a0bb5a5da84520ad",
+      "note": "Проверен (API 0.2, WASM sandbox): подсказка блока/моба под прицелом.",
+      "version": "0.1.4",
+      "filename": "jade_horizon-0.1.4.hmod",
+      "kind": "wasm"
     },
     {
       "id": "jei_horizon",
       "name": "JEI for Horizon",
       "source": "https://github.com/redere1234/jei-horizon",
       "category": "ui",
-      "enabled": false,
-      "url": "",
-      "sha256": "",
-      "note": "Кандидат на включение: список предметов и рецептов крафта."
+      "enabled": true,
+      "url": "https://mc.bms-creator.ru/packs/mods/jei_horizon-0.5.1.hmod",
+      "sha256": "32c82e199a1fde690f20ee02ed0d400e77e38c40b6b61f7af3d96efe64c5f152",
+      "note": "Проверен (API 0.2, WASM sandbox): список предметов и рецептов крафта.",
+      "version": "0.5.1",
+      "filename": "jei_horizon-0.5.1.hmod",
+      "kind": "wasm"
     },
     {
       "id": "world_map_waypoints",
       "name": "World Map & Waypoints",
       "source": "https://github.com/gutirodrii/horizon-mods-src/tree/main/world_map_waypoints",
       "category": "hud",
-      "enabled": false,
-      "url": "",
-      "sha256": "",
-      "note": "Кандидат на включение: карта мира и метки."
+      "enabled": true,
+      "url": "https://mc.bms-creator.ru/packs/mods/world_map_waypoints-0.3.0.hmod",
+      "sha256": "4c0f9399c0e3f04575ef3674a9f89531fc595edf4c7242ec1ab4604eafb2d89a",
+      "note": "Проверен (portable 26.4.1 / 0342a42): карта мира и метки.",
+      "version": "0.3.0",
+      "filename": "world_map_waypoints-0.3.0.hmod",
+      "kind": "native-portable"
     },
     {
       "id": "colored_bars",
@@ -93,17 +108,20 @@
       "enabled": false,
       "url": "",
       "sha256": "",
-      "note": "Кандидат на включение: многоуровневые полосы здоровья и брони."
+      "note": "Отключён: нет готового релиза .hmod на GitHub."
     },
     {
       "id": "darkmodeeverywhere",
       "name": "Dark Mode Everywhere",
       "source": "https://github.com/AdLf0208/darkmodeeverywhere",
       "category": "ui",
-      "enabled": false,
-      "url": "",
-      "sha256": "",
-      "note": "Кандидат на включение: тёмная тема для интерфейсов."
+      "enabled": true,
+      "url": "https://mc.bms-creator.ru/packs/mods/darkmodeeverywhere.hmod",
+      "sha256": "450f22d1b7fa5dd373c15087d0b319355d9275c044be65a2365d7bb29270e8b9",
+      "note": "Проверен (portable 26.4.1): тёмная тема для интерфейсов.",
+      "version": "0.1.1",
+      "filename": "darkmodeeverywhere.hmod",
+      "kind": "native-portable"
     },
     {
       "id": "smooth_gui",
@@ -113,7 +131,7 @@
       "enabled": false,
       "url": "",
       "sha256": "",
-      "note": "Кандидат на включение: плавные анимации открытия экранов."
+      "note": "Отключён: релиз 1.0.0 собран под 26.3 (f00125f6), не совместим с 26.4.1."
     }
   ]
 }
