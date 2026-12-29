@@ -2,13 +2,13 @@
   "schema_version": 1,
   "project": "Horizon Realm",
   "channel": "stable",
-  "updated_at": "2026-12-29T19:33:19Z",
+  "updated_at": "2026-12-29T19:53:45Z",
   "server_address": "mc.bms-creator.ru:25565",
   "portal_url": "https://mc.bms-creator.ru",
   "status_api": "https://mc.bms-creator.ru/api/status",
   "client_repo": "https://github.com/FunGhost/horizon-realm-client",
   "horizon": {
-    "pinned_server_tag": "nightly-2026-12-25-0342a42",
+    "pinned_server_tag": "nightly-2026-12-29-fbf1ec3",
     "minecraft_version": "26.4.1",
     "launcher_tag": "launcher@0.2.131",
     "launcher_release_url": "https://github.com/horizon-rust/horizon/releases/tag/launcher%400.2.131",
@@ -53,10 +53,10 @@
       "name": "JeremySeq's Damage Indicators",
       "source": "https://github.com/ItsTheLemon/horizon-damage-indicators",
       "category": "hud",
-      "enabled": true,
+      "enabled": false,
       "url": "https://mc.bms-creator.ru/packs/mods/jeremyseqsdamageindicators-2.3.1-h1.hmod",
       "sha256": "1c783288726066c3cab704974a3506123d95d50b7209800cb3c1183cc73e836e",
-      "note": "Проверен (точно под build 0342a42 / 26.4.1): цифры урона и направление удара.",
+      "note": "Временно отключён: релиз 2.3.1-h1 привязан к старому build 0342a42 (текущий сервер: fbf1ec3).",
       "version": "2.3.1-h1",
       "filename": "jeremyseqsdamageindicators-2.3.1-h1.hmod",
       "kind": "native-26.4.1"
@@ -132,6 +132,19 @@
       "url": "",
       "sha256": "",
       "note": "Отключён: релиз 1.0.0 собран под 26.3 (f00125f6), не совместим с 26.4.1."
+    },
+    {
+      "id": "blockseed",
+      "name": "Blockseed OneBlock",
+      "source": "https://github.com/Aero-Apex/blockseed",
+      "category": "gameplay",
+      "enabled": true,
+      "version": "1.0.3",
+      "filename": "blockseed-1.0.3.hmod",
+      "url": "https://mc.bms-creator.ru/packs/mods/blockseed-1.0.3.hmod",
+      "sha256": "90991f3a2e1a38d043c7d569da8e45a853eff8fd973db8f4a3f56fe4285e597e",
+      "kind": "wasm-both",
+      "note": "OneBlock (Blockseed v1.0.3): 18 фаз, 435 квестов на G, магазины и босс-триалы."
     }
   ],
   "launcher": {
