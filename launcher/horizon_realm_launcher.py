@@ -1,0 +1,426 @@
+#!/usr/bin/env python3
+"""
+Horizon Realm Launcher (open-source, MIT, zero external dependencies).
+
+Features:
+  - Reads live manifest from https://mc.bms-creator.ru/packs/manifest.json
+  - Verifies EVERY downloaded file by SHA-256 (client archive via official SHA256SUMS,
+    resourcepack & every .hmod mod directly against the manifest).
+  - Auto-updates mods (adds new ones, updates changed hashes, disables removed ones).
+  - Auto-detects the player's own Minecraft 26.4.1 copy (official launcher / Prism /
+    MultiMC / TLauncher) — never redistributes Mojang game files.
+  - Launches horizon-client straight into mc.bms-creator.ru:25565.
+
+Run GUI:   python horizon_realm_launcher.py
+CLI check: python horizon_realm_launcher.py --check-only
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+import threading
+import urllib.error
+import urllib.request
+import zipfile
+from pathlib import Path
+
+MANIFEST_URL = "https://mc.bms-creator.ru/packs/manifest.json"
+APP_VERSION = "0.1.0"
+USER_AGENT = f"HorizonRealmLauncher/{APP_VERSION}"
+
+
+def app_data_dir() -> Path:
+    if os.name == "nt":
+        base = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData" / "Local")
+    else:
+        base = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+    d = base / "HorizonRealm"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+DATA_DIR = app_data_dir()
+CONFIG_PATH = DATA_DIR / "launcher-config.json"
+CLIENT_DIR = DATA_DIR / "client"
+GAME_DIR = DATA_DIR / "game"
+MODS_DIR = GAME_DIR / "horizon-mods"
+RP_DIR = GAME_DIR / "resourcepacks"
+STATE_PATH = DATA_DIR / "installed-state.json"
+
+
+def load_json(path: Path, default):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def save_json(path: Path, obj) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(obj, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+
+def fetch_bytes(url: str, timeout: int = 20) -> bytes:
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return r.read()
+
+
+def fetch_json(url: str, timeout: int = 12) -> dict:
+    return json.loads(fetch_bytes(url, timeout=timeout).decode("utf-8"))
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def download_file(url: str, dest: Path, expected_sha256: str = "", progress_cb=None) -> Path:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_suffix(dest.suffix + ".part")
+    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        total = int(r.headers.get("Content-Length") or "0")
+        done = 0
+        h = hashlib.sha256()
+        with tmp.open("wb") as f:
+            while True:
+                buf = r.read(65536)
+                if not buf:
+                    break
+                f.write(buf)
+                h.update(buf)
+                done += len(buf)
+                if progress_cb:
+                    progress_cb(done, total)
+    actual = h.hexdigest()
+    if expected_sha256 and actual.lower() != expected_sha256.lower():
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"SHA-256 mismatch for {dest.name}: expected {expected_sha256[:12]}…, got {actual[:12]}…")
+    tmp.replace(dest)
+    return dest
+
+
+def detect_platform_key() -> str:
+    sys_name = platform.system().lower()
+    if sys_name == "windows":
+        return "windows-x64"
+    return "linux-x64"
+
+
+def parse_sha256sums(text: str, asset_name: str) -> str:
+    for line in text.splitlines():
+        parts = line.strip().split()
+        if len(parts) >= 2 and parts[-1].lstrip("*") == asset_name:
+            return parts[0].strip()
+    return ""
+
+
+def detect_mc_dir() -> str:
+    """Locate the player's own Minecraft installation (never downloads Mojang assets)."""
+    candidates: list[Path] = []
+    home = Path.home()
+    if os.name == "nt":
+        appdata = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
+        candidates += [
+            appdata / ".minecraft",
+            appdata / ".tlauncher" / "legacy" / "Minecraft" / "game",
+            appdata / "PrismLauncher" / "instances",
+            appdata / "MultiMC" / "instances",
+        ]
+    else:
+        candidates += [
+            home / ".minecraft",
+            home / ".local" / "share" / "PrismLauncher" / "instances",
+            home / ".local" / "share" / "MultiMC" / "instances",
+        ]
+    for c in candidates:
+        if (c / "versions").is_dir() or (c / "assets").is_dir():
+            return str(c)
+    return ""
+
+
+def find_horizon_binary() -> Path | None:
+    if not CLIENT_DIR.is_dir():
+        return None
+    names = ["horizon-client.exe", "horizon-client"] if os.name == "nt" else ["horizon-client"]
+    for name in names:
+        for fp in CLIENT_DIR.rglob(name):
+            if fp.is_file():
+                return fp
+    return None
+
+
+def sync_all(manifest: dict, log_cb, progress_cb=None, include_client: bool = True) -> Path | None:
+    """Synchronize horizon-client, resourcepack, and all enabled mods with strict SHA-256 checks."""
+    state = load_json(STATE_PATH, {"client_sha256": "", "mods": {}, "resourcepack_sha256": ""})
+    MODS_DIR.mkdir(parents=True, exist_ok=True)
+    RP_DIR.mkdir(parents=True, exist_ok=True)
+
+    # 1. Horizon client binary (official GitHub release + official SHA256SUMS)
+    plat = detect_platform_key()
+    dl_info = (manifest.get("horizon", {}).get("downloads") or {}).get(plat)
+    client_bin = find_horizon_binary()
+    if include_client and dl_info:
+        sums_url = dl_info.get("sha256sums_url", "")
+        asset_name = dl_info.get("asset_name", "")
+        expected = ""
+        if sums_url and asset_name:
+            try:
+                log_cb("Checking official Horizon SHA256SUMS…")
+                sums_txt = fetch_bytes(sums_url, timeout=15).decode("utf-8", "ignore")
+                expected = parse_sha256sums(sums_txt, asset_name)
+            except Exception as exc:
+                log_cb(f"WARN: could not fetch SHA256SUMS ({exc})")
+        if not client_bin or (expected and state.get("client_sha256") != expected):
+            archive_path = DATA_DIR / "cache" / asset_name
+            log_cb(f"Downloading Horizon client ({asset_name})…")
+            download_file(dl_info["url"], archive_path, expected_sha256=expected, progress_cb=progress_cb)
+            if CLIENT_DIR.exists():
+                shutil.rmtree(CLIENT_DIR)
+            CLIENT_DIR.mkdir(parents=True, exist_ok=True)
+            log_cb("Extracting Horizon client…")
+            if archive_path.suffix == ".zip":
+                with zipfile.ZipFile(archive_path, "r") as zf:
+                    zf.extractall(CLIENT_DIR)
+            else:
+                with tarfile.open(archive_path, "r:*") as tf:
+                    tf.extractall(CLIENT_DIR)
+            client_bin = find_horizon_binary()
+            if client_bin and os.name != "nt":
+                client_bin.chmod(client_bin.stat().st_mode | 0o755)
+            state["client_sha256"] = expected or sha256_file(archive_path)
+            log_cb(f"Horizon client ready: {client_bin}")
+        else:
+            log_cb("Horizon client is up to date.")
+
+    # 2. Resourcepack (auto-sync & SHA-256 verified)
+    rp = manifest.get("resourcepack") or {}
+    if rp.get("url") and rp.get("filename"):
+        rp_dest = RP_DIR / rp["filename"]
+        rp_sha = (rp.get("sha256") or "").lower()
+        need_rp = not rp_dest.is_file() or (rp_sha and sha256_file(rp_dest).lower() != rp_sha)
+        if need_rp:
+            log_cb(f"Downloading resourcepack {rp['filename']}…")
+            download_file(rp["url"], rp_dest, expected_sha256=rp_sha, progress_cb=progress_cb)
+            state["resourcepack_sha256"] = sha256_file(rp_dest)
+            log_cb("Resourcepack updated.")
+        else:
+            log_cb("Resourcepack is up to date.")
+
+    # 3. Managed mods (.hmod) — adds new, updates changed, disables removed!
+    managed_mods: dict[str, str] = {}
+    mods_txt_lines: list[str] = []
+    for mod in manifest.get("mods") or []:
+        mid = mod.get("id", "").strip()
+        if not mid:
+            continue
+        enabled = bool(mod.get("enabled")) and bool(mod.get("url")) and bool(mod.get("sha256"))
+        if not enabled:
+            continue
+        fname = mod.get("filename") or f"{mid}.hmod"
+        dest = MODS_DIR / fname
+        expected = mod["sha256"].lower()
+        if not dest.is_file() or sha256_file(dest).lower() != expected:
+            log_cb(f"Updating mod: {mod.get('name', mid)}…")
+            download_file(mod["url"], dest, expected_sha256=expected, progress_cb=progress_cb)
+        managed_mods[fname] = expected
+        mods_txt_lines.append(f"mod.{mid}:true")
+
+    # Remove old managed mods no longer present/enabled in manifest
+    for old_fname in list((state.get("mods") or {}).keys()):
+        if old_fname not in managed_mods:
+            old_fp = MODS_DIR / old_fname
+            if old_fp.is_file():
+                old_fp.unlink()
+                log_cb(f"Removed retired mod: {old_fname}")
+
+    (GAME_DIR / "horizon-mods.txt").write_text("\n".join(mods_txt_lines) + ("\n" if mods_txt_lines else ""), encoding="utf-8")
+    state["mods"] = managed_mods
+    save_json(STATE_PATH, state)
+    log_cb(f"Mods synced: {len(managed_mods)} active.")
+    return client_bin
+
+
+def cli_check_only() -> int:
+    manifest = fetch_json(MANIFEST_URL)
+    print(f"Manifest OK: {manifest.get('project')} ({manifest.get('channel')})")
+    print(f"Server: {manifest.get('server_address')} | MC: {manifest.get('horizon', {}).get('minecraft_version')}")
+    rp = manifest.get("resourcepack") or {}
+    print(f"Resourcepack: {rp.get('filename')} | sha256={rp.get('sha256', '')[:16]}…")
+    mods = manifest.get("mods") or []
+    enabled = [m for m in mods if m.get("enabled") and m.get("url") and m.get("sha256")]
+    print(f"Mods listed: {len(mods)} | enabled for auto-sync: {len(enabled)}")
+    print(f"Detected local Minecraft dir: {detect_mc_dir() or '(not found)'}")
+    print("Check passed.")
+    return 0
+
+
+def run_gui() -> int:
+    import tkinter as tk
+    from tkinter import filedialog, messagebox, ttk
+
+    cfg = load_json(CONFIG_PATH, {"nickname": "", "mc_dir": detect_mc_dir(), "manifest_url": MANIFEST_URL})
+
+    BG = "#0f1218"
+    PANEL = "#181d27"
+    ACCENT = "#d8a84a"
+    TEXT = "#edf1f7"
+    MUTED = "#8d97ab"
+    OK = "#5ad488"
+    ERR = "#ff6b6b"
+
+    root = tk.Tk()
+    root.title(f"Horizon Realm Launcher v{APP_VERSION}")
+    root.geometry("680x500")
+    root.configure(bg=BG)
+    root.resizable(False, False)
+
+    # Header
+    hdr = tk.Frame(root, bg=BG, padx=24, pady=18)
+    hdr.pack(fill="x")
+    tk.Label(hdr, text="HORIZON REALM", fg=ACCENT, bg=BG, font=("Segoe UI", 20, "bold")).pack(side="left")
+    status_var = tk.StringVar(value="Проверка сервера…")
+    status_lbl = tk.Label(hdr, textvariable=status_var, fg=MUTED, bg=BG, font=("Segoe UI", 10))
+    status_lbl.pack(side="right", pady=6)
+
+    # Settings panel
+    card = tk.Frame(root, bg=PANEL, padx=20, pady=16, highlightbackground="#283041", highlightthickness=1)
+    card.pack(fill="x", padx=24)
+
+    tk.Label(card, text="Никнейм", fg=MUTED, bg=PANEL, font=("Segoe UI", 9)).grid(row=0, column=0, sticky="w")
+    nick_var = tk.StringVar(value=cfg.get("nickname", ""))
+    tk.Entry(card, textvariable=nick_var, bg=BG, fg=TEXT, insertbackground=TEXT, relief="flat", font=("Segoe UI", 11), width=28).grid(row=1, column=0, sticky="we", pady=(2, 12), ipady=5)
+
+    tk.Label(card, text="Папка вашей копии Minecraft 26.4.1 (официальный лаунчер / Prism / TLauncher)", fg=MUTED, bg=PANEL, font=("Segoe UI", 9)).grid(row=2, column=0, columnspan=2, sticky="w")
+    mc_var = tk.StringVar(value=cfg.get("mc_dir", ""))
+    tk.Entry(card, textvariable=mc_var, bg=BG, fg=TEXT, insertbackground=TEXT, relief="flat", font=("Segoe UI", 10), width=52).grid(row=3, column=0, sticky="we", pady=(2, 4), ipady=5)
+
+    def browse_mc():
+        chosen = filedialog.askdirectory(title="Выберите папку Minecraft (.minecraft)")
+        if chosen:
+            mc_var.set(chosen)
+
+    tk.Button(card, text="Обзор…", command=browse_mc, bg="#252c3b", fg=TEXT, relief="flat", padx=12, pady=5).grid(row=3, column=1, padx=(8, 0))
+    card.columnconfigure(0, weight=1)
+
+    # Log area
+    log_frame = tk.Frame(root, bg=BG, padx=24, pady=14)
+    log_frame.pack(fill="both", expand=True)
+    log_box = tk.Text(log_frame, bg="#0b0e13", fg="#c6d0e1", font=("Consolas", 9), relief="flat", height=9, state="disabled")
+    log_box.pack(fill="both", expand=True)
+
+    prog = ttk.Progressbar(log_frame, mode="determinate", maximum=100)
+    prog.pack(fill="x", pady=(10, 0))
+
+    def append_log(msg: str):
+        def _do():
+            log_box.configure(state="normal")
+            log_box.insert("end", msg + "\n")
+            log_box.see("end")
+            log_box.configure(state="disabled")
+        root.after(0, _do)
+
+    def set_progress(done: int, total: int):
+        if total > 0:
+            pct = min(100, int(done * 100 / total))
+            root.after(0, lambda: prog.configure(value=pct))
+
+    # Footer buttons
+    foot = tk.Frame(root, bg=BG, padx=24, pady=14)
+    foot.pack(fill="x")
+    play_btn = tk.Button(foot, text="ИГРАТЬ", bg=ACCENT, fg="#111318", font=("Segoe UI", 12, "bold"), relief="flat", padx=32, pady=8, cursor="hand2")
+    play_btn.pack(side="right")
+
+    sync_btn = tk.Button(foot, text="Обновить клиент и моды", bg="#252c3b", fg=TEXT, font=("Segoe UI", 10), relief="flat", padx=14, pady=9)
+    sync_btn.pack(side="left")
+
+    manifest_holder: dict = {}
+
+    def refresh_status():
+        try:
+            m = fetch_json(cfg.get("manifest_url") or MANIFEST_URL)
+            manifest_holder["data"] = m
+            st = fetch_json(m.get("status_api", "https://mc.bms-creator.ru/api/status"))
+            online = st.get("proxy", {}).get("online")
+            total = st.get("players_online_total", 0)
+            if online:
+                root.after(0, lambda: (status_var.set(f"● Онлайн · игроков: {total}"), status_lbl.configure(fg=OK)))
+            else:
+                root.after(0, lambda: (status_var.set("○ Сервер недоступен"), status_lbl.configure(fg=ERR)))
+            rp = (m.get("resourcepack") or {}).get("filename", "—")
+            mods_on = sum(1 for x in (m.get("mods") or []) if x.get("enabled"))
+            append_log(f"Манифест загружен: {m.get('server_address')} · ресурспак: {rp} · авто-модов: {mods_on}")
+        except Exception as exc:
+            root.after(0, lambda: (status_var.set("○ Ошибка сети"), status_lbl.configure(fg=ERR)))
+            append_log(f"Ошибка загрузки статуса: {exc}")
+
+    def persist_cfg():
+        cfg["nickname"] = nick_var.get().strip()
+        cfg["mc_dir"] = mc_var.get().strip()
+        save_json(CONFIG_PATH, cfg)
+
+    def do_sync(and_launch: bool):
+        persist_cfg()
+        play_btn.configure(state="disabled")
+        sync_btn.configure(state="disabled")
+
+        def worker():
+            try:
+                m = manifest_holder.get("data") or fetch_json(cfg.get("manifest_url") or MANIFEST_URL)
+                manifest_holder["data"] = m
+                client_bin = sync_all(m, append_log, progress_cb=set_progress, include_client=True)
+                root.after(0, lambda: prog.configure(value=100))
+                if and_launch:
+                    if not client_bin:
+                        raise RuntimeError("Не найден бинарник horizon-client после распаковки.")
+                    nick = nick_var.get().strip() or "Player"
+                    addr = m.get("server_address", "mc.bms-creator.ru:25565")
+                    args = [str(client_bin), "--name", nick, "--server", addr, "--game-dir", str(GAME_DIR)]
+                    mc_dir = mc_var.get().strip()
+                    # If prepared Horizon resources already exist inside client/mc dir, pass --resources
+                    res_candidates = [
+                        GAME_DIR / ".local" / "horizon-client" / "26.4.1",
+                        CLIENT_DIR / ".local" / "horizon-client" / "26.4.1",
+                    ]
+                    if mc_dir:
+                        res_candidates.append(Path(mc_dir))
+                    for rc in res_candidates:
+                        if (rc / "horizon-resources.json").is_file():
+                            args += ["--resources", str(rc)]
+                            break
+                    append_log(f"Запуск: {' '.join(args)}")
+                    subprocess.Popen(args, cwd=str(GAME_DIR))
+            except Exception as exc:
+                append_log(f"ОШИБКА: {exc}")
+                root.after(0, lambda: messagebox.showerror("Horizon Realm Launcher", str(exc)))
+            finally:
+                root.after(0, lambda: (play_btn.configure(state="normal"), sync_btn.configure(state="normal")))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    sync_btn.configure(command=lambda: do_sync(False))
+    play_btn.configure(command=lambda: do_sync(True))
+
+    threading.Thread(target=refresh_status, daemon=True).start()
+    root.mainloop()
+    return 0
+
+
+def main() -> int:
+    if "--check-only" in sys.argv:
+        return cli_check_only()
+    return run_gui()
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "project": "Horizon Realm",
+  "channel": "stable",
+  "updated_at": "2026-12-29T17:45:00Z",
+  "server_address": "mc.bms-creator.ru:25565",
+  "portal_url": "https://mc.bms-creator.ru",
+  "status_api": "https://mc.bms-creator.ru/api/status",
+  "client_repo": "https://github.com/FunGhost/horizon-realm-client",
+  "horizon": {
+    "pinned_server_tag": "nightly-2026-12-25-0342a42",
+    "minecraft_version": "26.4.1",
+    "launcher_tag": "launcher@0.2.131",
+    "launcher_release_url": "https://github.com/horizon-rust/horizon/releases/tag/launcher%400.2.131",
+    "downloads": {
+      "windows-x64": {
+        "url": "https://github.com/horizon-rust/horizon/releases/download/nightly/horizon-windows-x64.zip",
+        "sha256sums_url": "https://github.com/horizon-rust/horizon/releases/download/nightly/SHA256SUMS",
+        "asset_name": "horizon-windows-x64.zip"
+      },
+      "linux-x64": {
+        "url": "https://github.com/horizon-rust/horizon/releases/download/nightly/horizon-linux-x86_64.tar.gz",
+        "sha256sums_url": "https://github.com/horizon-rust/horizon/releases/download/nightly/SHA256SUMS",
+        "asset_name": "horizon-linux-x86_64.tar.gz"
+      }
+    }
+  },
+  "resourcepack": {
+    "id": "horizon-realm-pack",
+    "name": "Horizon Realm RPG Pack",
+    "filename": "horizon-realm-pack.zip",
+    "url": "https://mc.bms-creator.ru/packs/horizon-realm-pack.zip",
+    "sha1": "e121146cce68aea50aecabab619abf73c2ded3e3",
+    "sha256": "810a386cb2edb7bf0de8aaf9211fea7c2d47c50492e811ea5aa9505bfe70c63c",
+    "auto_enable": true
+  },
+  "mods": [
+    {
+      "id": "dmyxs_mob_health_bars",
+      "name": "dmyx's Mob Health Bars",
+      "source": "https://github.com/kkiras/dmyxs-mob-health-bars",
+      "category": "hud",
+      "enabled": false,
+      "url": "",
+      "sha256": "",
+      "note": "Кандидат на включение: полоски HP и брони над мобами."
+    },
+    {
+      "id": "jeremyseqsdamageindicators",
+      "name": "JeremySeq's Damage Indicators",
+      "source": "https://github.com/ItsTheLemon/horizon-damage-indicators",
+      "category": "hud",
+      "enabled": false,
+      "url": "",
+      "sha256": "",
+      "note": "Кандидат на включение: цифры урона и стрелка направления удара."
+    },
+    {
+      "id": "jade_horizon",
+      "name": "Jade for Horizon",
+      "source": "https://github.com/Pierddev/jade-horizon",
+      "category": "hud",
+      "enabled": false,
+      "url": "",
+      "sha256": "",
+      "note": "Кандидат на включение: подсказка блока/моба под прицелом."
+    },
+    {
+      "id": "jei_horizon",
+      "name": "JEI for Horizon",
+      "source": "https://github.com/redere1234/jei-horizon",
+      "category": "ui",
+      "enabled": false,
+      "url": "",
+      "sha256": "",
+      "note": "Кандидат на включение: список предметов и рецептов крафта."
+    },
+    {
+      "id": "world_map_waypoints",
+      "name": "World Map & Waypoints",
+      "source": "https://github.com/gutirodrii/horizon-mods-src/tree/main/world_map_waypoints",
+      "category": "hud",
+      "enabled": false,
+      "url": "",
+      "sha256": "",
+      "note": "Кандидат на включение: карта мира и метки."
+    },
+    {
+      "id": "colored_bars",
+      "name": "Colored Bars",
+      "source": "https://github.com/gutirodrii/horizon-mods-src/tree/main/colored_bars",
+      "category": "hud",
+      "enabled": false,
+      "url": "",
+      "sha256": "",
+      "note": "Кандидат на включение: многоуровневые полосы здоровья и брони."
+    },
+    {
+      "id": "darkmodeeverywhere",
+      "name": "Dark Mode Everywhere",
+      "source": "https://github.com/AdLf0208/darkmodeeverywhere",
+      "category": "ui",
+      "enabled": false,
+      "url": "",
+      "sha256": "",
+      "note": "Кандидат на включение: тёмная тема для интерфейсов."
+    },
+    {
+      "id": "smooth_gui",
+      "name": "Smooth GUI",
+      "source": "https://github.com/Sparticle62ops/horizon-smooth-gui",
+      "category": "ui",
+      "enabled": false,
+      "url": "",
+      "sha256": "",
+      "note": "Кандидат на включение: плавные анимации открытия экранов."
+    }
+  ]
+}

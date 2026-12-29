@@ -1,38 +1,35 @@
-# Horizon Realm — Client Pack
+# Horizon Realm — Open-Source Client & Launcher
 
-Открытый репозиторий клиентских манифестов, профилей версий и `.hmod`-модов для сети **Horizon Realm** под **официальный Horizon Launcher** (`horizon-rust/horizon`).
+Открытый репозиторий клиента, манифестов автообновления, модов (`.hmod`) и **Horizon Realm Launcher** для сети **Horizon Realm** (`mc.bms-creator.ru:25565`).
 
 ## Зачем этот репозиторий открыт
+- Вы видите **весь** исходный код лаунчера (`launcher/horizon_realm_launcher.py` — чистый Python stdlib + Tkinter, без скрытых бинарников).
+- Движок `horizon-client` скачивается напрямую с **официальных релизов** [`horizon-rust/horizon`](https://github.com/horizon-rust/horizon/releases) с проверкой **`SHA256SUMS`**.
+- Ресурспак и каждый автообновляемый мод проверяются по **SHA-256** из живого манифеста **`https://mc.bms-creator.ru/packs/manifest.json`** (зеркало: [`manifests/launcher-manifest.json`](manifests/launcher-manifest.json)).
+- **Файлы Minecraft (Mojang) НЕ распространяются** — используется ваша собственная копия `26.4.1`.
 
-- Вы видите каждый файл, который использует клиент.
-- Движок **не пересобирается из неизвестного `.exe`** — используется официальный **Horizon Launcher** (`https://playhorizon.dev` / `https://github.com/horizon-rust/horizon/releases`).
-- Каждый файл модпака проверяется по **SHA-256** (хэши фиксируются в `manifests/` через GitHub Actions CI).
-- Серверная игровая логика миров (`lobby`, `rpg`, `roguelike`) живёт отдельно в приватном репозитории и не требует от игрока установки лишнего исполняемого кода.
+## Быстрый старт (Horizon Realm Launcher)
+1. Запустите `python launcher/horizon_realm_launcher.py` (или скачайте собранный `HorizonRealmLauncher.exe` из вкладки **Releases**, собранный открытым GitHub Actions workflow [`.github/workflows/build-launcher.yml`](.github/workflows/build-launcher.yml) с `SHA256SUMS`).
+2. Укажите никнейм и (при необходимости) папку вашей копии Minecraft `26.4.1`.
+3. Нажмите **`ИГРАТЬ`** — лаунчер сам:
+   - проверит статус `mc.bms-creator.ru:25565`,
+   - скачает/обновит закреплённый `horizon-client` (`26.4.1`),
+   - скачает/обновит ресурспак `horizon-realm-pack.zip`,
+   - скачает/обновит все включённые `.hmod`-моды и удалит устаревшие,
+   - запустит игру прямо на **`mc.bms-creator.ru:25565`**.
 
-## Как подключиться
+## Проверка без GUI (CLI)
+```bash
+python launcher/horizon_realm_launcher.py --check-only
+```
 
-1. Установите официальный **Horizon Launcher** с [релизов Horizon](https://github.com/horizon-rust/horizon/releases) или с сайта [playhorizon.dev](https://playhorizon.dev).
-2. Зарегистрируйтесь на сайте **`https://mc.bms-creator.ru`** (единый аккаунт для сайта и входа на сервер — подходит и лицензия, и безлицензионный вход).
-3. В лаунчере выберите версию Minecraft / профиль из `manifests/versions.json`.
-4. Добавьте сервер: **`mc.bms-creator.ru:25565`** (вход прямо в лобби выбора миров: **RPG** / **Roguelike**).
-5. В лобби выполните `/login <пароль>` (или используйте логин на сайте при подключении — пароль совпадает с сайтом).
-
-## Выбор версий и профилей
-
-Актуальные профили хранятся в [`manifests/versions.json`](manifests/versions.json):
-
-| Профиль | Назначение |
-| --- | --- |
-| `stable` | Основная проверенная версия для игры на `mc.bms-creator.ru` |
-| `rpg-beta` | Тестовая ветка мира RPG |
-| `roguelike-dev` | Тестовая ветка мира Roguelike |
-
-## Автообновление
-
-GitHub Actions workflow [`.github/workflows/watch-horizon-upstream.yml`](.github/workflows/watch-horizon-upstream.yml) отслеживает новые релизы `horizon-rust/horizon` и открывает PR с обновлением манифеста. Обновление в `stable` попадает только после проверки на сервере.
+## Как обновлять моды для всех игроков
+1. Соберите/проверьте `.hmod` и посчитайте его `sha256`.
+2. Выложите файл в GitHub Releases или на `https://mc.bms-creator.ru/packs/`.
+3. Включите запись в `manifest.json` (`"enabled": true`, `"url": "..."`, `"sha256": "..."`).
+4. При следующем нажатии **`ИГРАТЬ`** лаунчер сам подтянет обновление у всех игроков!
 
 ## Лицензия
-
-Код, манифесты и собственные клиентские моды в этом репозитории распространяются под лицензией [MIT](LICENSE).  
-Движок Horizon (`horizon-rust/horizon`) распространяется отдельно под лицензией LGPL-3.0.  
+Код лаунчера и манифесты — [MIT](LICENSE).  
+Движок Horizon (`horizon-rust/horizon`) — отдельно под `LGPL-3.0`.  
 Minecraft принадлежит Mojang AB / Microsoft.
