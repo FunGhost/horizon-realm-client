@@ -31,7 +31,7 @@ import zipfile
 from pathlib import Path
 
 MANIFEST_URL = "https://mc.bms-creator.ru/packs/manifest.json"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.1.1"
 USER_AGENT = f"HorizonRealmLauncher/{APP_VERSION}"
 
 
@@ -144,9 +144,111 @@ def detect_mc_dir() -> str:
             home / ".local" / "share" / "MultiMC" / "instances",
         ]
     for c in candidates:
+        if (c / "versions" / "26.4.1").is_dir():
+            return str(c)
+    for c in candidates:
         if (c / "versions").is_dir() or (c / "assets").is_dir():
             return str(c)
     return ""
+
+
+def find_horizon_prepare_binary(client_bin: Path) -> Path | None:
+    names = ["horizon-prepare.exe", "horizon-prepare"] if os.name == "nt" else ["horizon-prepare"]
+    for name in names:
+        direct = client_bin.parent / name
+        if direct.is_file():
+            return direct
+    for name in names:
+        for fp in CLIENT_DIR.rglob(name):
+            if fp.is_file():
+                return fp
+    return None
+
+
+def find_existing_prepared_resources(mc_dir: str, mc_version: str) -> Path | None:
+    home = Path.home()
+    cands: list[Path] = [
+        GAME_DIR / ".local" / "horizon-client" / mc_version,
+        CLIENT_DIR / ".local" / "horizon-client" / mc_version,
+    ]
+    if mc_dir:
+        mp = Path(mc_dir)
+        cands.extend([mp, mp / ".local" / "horizon-client" / mc_version])
+    if os.name == "nt":
+        local = Path(os.environ.get("LOCALAPPDATA") or home / "AppData" / "Local")
+        appdata = Path(os.environ.get("APPDATA") or home / "AppData" / "Roaming")
+        for base in (local / "Horizon", appdata / "Horizon", local / "horizon-launcher", appdata / "horizon-launcher"):
+            cands.append(base / ".local" / "horizon-client" / mc_version)
+            cands.append(base / "game" / ".local" / "horizon-client" / mc_version)
+    else:
+        cands.append(home / ".local" / "share" / "horizon" / ".local" / "horizon-client" / mc_version)
+    for rc in cands:
+        if (rc / "horizon-resources.json").is_file():
+            return rc
+    return None
+
+
+def ensure_prepared_resources(client_bin: Path, mc_dir: str, mc_version: str, log_cb) -> Path:
+    existing = find_existing_prepared_resources(mc_dir, mc_version)
+    if existing:
+        log_cb(f"Найдены готовые ресурсы: {existing}")
+        return existing
+
+    prep_bin = find_horizon_prepare_binary(client_bin)
+    if not prep_bin:
+        raise RuntimeError(
+            "Не найден horizon-prepare рядом с horizon-client. Нажмите «Обновить клиент и моды»."
+        )
+    if not mc_dir or not Path(mc_dir).is_dir():
+        raise RuntimeError(
+            f"Не указана папка с вашей копией Minecraft {mc_version}.\n"
+            f"Установите {mc_version} в TLauncher / официальном лаунчере / Prism и выберите её папку через «Обзор…»."
+        )
+
+    out_dir = GAME_DIR / ".local" / "horizon-client" / mc_version
+    out_dir.mkdir(parents=True, exist_ok=True)
+    mp = Path(mc_dir)
+    is_prism = any(k in str(mp).lower() for k in ("prismlauncher", "multimc")) or (mp / "mmc-pack.json").is_file()
+    flag = "--prism-dir" if is_prism else "--minecraft-dir"
+    cmd = [
+        str(prep_bin),
+        "--prepare",
+        flag, str(mp),
+        "--root", str(client_bin.parent),
+        "--output", str(out_dir),
+    ]
+    log_cb(f"Первый запуск: подготовка ресурсов Minecraft {mc_version} (30–90 сек)…")
+    log_cb(" ".join(cmd))
+    kwargs: dict = {
+        "cwd": str(client_bin.parent),
+        "stdout": subprocess.PIPE,
+        "stderr": subprocess.STDOUT,
+        "text": True,
+        "encoding": "utf-8",
+        "errors": "replace",
+    }
+    if os.name == "nt":
+        kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    proc = subprocess.Popen(cmd, **kwargs)
+    assert proc.stdout is not None
+    tail: list[str] = []
+    for line in proc.stdout:
+        ln = line.strip()
+        if ln:
+            tail.append(ln)
+            tail = tail[-12:]
+            log_cb(ln)
+    rc = proc.wait()
+    if rc != 0 or not (out_dir / "horizon-resources.json").is_file():
+        hint = "\n".join(tail[-5:])
+        raise RuntimeError(
+            f"Не удалось подготовить ресурсы Minecraft {mc_version} из:\n{mp}\n\n"
+            f"Убедитесь, что версия {mc_version} хотя бы один раз установлена/запущена в вашем лаунчере "
+            f"(TLauncher / Official / Prism), или установите официальный лаунчер с playhorizon.dev.\n\n"
+            f"Детали:\n{hint}"
+        )
+    log_cb(f"Ресурсы Minecraft {mc_version} успешно подготовлены!")
+    return out_dir
 
 
 def find_horizon_binary() -> Path | None:
@@ -385,19 +487,16 @@ def run_gui() -> int:
                         raise RuntimeError("Не найден бинарник horizon-client после распаковки.")
                     nick = nick_var.get().strip() or "Player"
                     addr = m.get("server_address", "mc.bms-creator.ru:25565")
-                    args = [str(client_bin), "--name", nick, "--server", addr, "--game-dir", str(GAME_DIR)]
+                    mc_ver = m.get("horizon", {}).get("minecraft_version", "26.4.1")
                     mc_dir = mc_var.get().strip()
-                    # If prepared Horizon resources already exist inside client/mc dir, pass --resources
-                    res_candidates = [
-                        GAME_DIR / ".local" / "horizon-client" / "26.4.1",
-                        CLIENT_DIR / ".local" / "horizon-client" / "26.4.1",
+                    res_dir = ensure_prepared_resources(client_bin, mc_dir, mc_ver, append_log)
+                    args = [
+                        str(client_bin),
+                        "--name", nick,
+                        "--server", addr,
+                        "--game-dir", str(GAME_DIR),
+                        "--resources", str(res_dir),
                     ]
-                    if mc_dir:
-                        res_candidates.append(Path(mc_dir))
-                    for rc in res_candidates:
-                        if (rc / "horizon-resources.json").is_file():
-                            args += ["--resources", str(rc)]
-                            break
                     append_log(f"Запуск: {' '.join(args)}")
                     subprocess.Popen(args, cwd=str(GAME_DIR))
             except Exception as exc:
