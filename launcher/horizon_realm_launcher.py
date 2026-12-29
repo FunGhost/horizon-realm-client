@@ -31,7 +31,7 @@ import zipfile
 from pathlib import Path
 
 MANIFEST_URL = "https://mc.bms-creator.ru/packs/manifest.json"
-APP_VERSION = "0.1.3"
+APP_VERSION = "0.1.4"
 USER_AGENT = f"HorizonRealmLauncher/{APP_VERSION}"
 
 
@@ -549,7 +549,12 @@ def run_gui() -> int:
     prog = ttk.Progressbar(log_frame, mode="determinate", maximum=100)
     prog.pack(fill="x", pady=(10, 0))
 
+    recent_logs: list[str] = []
+
     def append_log(msg: str):
+        recent_logs.append(msg)
+        if len(recent_logs) > 200:
+            del recent_logs[:-200]
         def _do():
             log_box.configure(state="normal")
             log_box.insert("end", msg + "\n")
@@ -568,8 +573,46 @@ def run_gui() -> int:
     play_btn = tk.Button(foot, text="ИГРАТЬ", bg=ACCENT, fg="#111318", font=("Segoe UI", 12, "bold"), relief="flat", padx=32, pady=8, cursor="hand2")
     play_btn.pack(side="right")
 
+    def send_report(err_text: str) -> str:
+        m = manifest_holder.get("data") or {}
+        report_url = m.get("report_api") or "https://mc.bms-creator.ru/api/launcher/report"
+        payload = {
+            "version": APP_VERSION,
+            "os": f"{platform.system()} {platform.release()} ({platform.machine()})",
+            "nickname": nick_var.get().strip() or "(empty)",
+            "mc_dir_set": bool(mc_var.get().strip()),
+            "error": err_text,
+            "log_tail": list(recent_logs[-150:]),
+        }
+        req = urllib.request.Request(
+            report_url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            headers={"Content-Type": "application/json", "User-Agent": USER_AGENT},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            d = json.loads(resp.read().decode("utf-8"))
+        if not d.get("ok"):
+            raise RuntimeError(d.get("error") or "Не удалось отправить отчёт.")
+        return str(d.get("id") or "ok")
+
+    def manual_report():
+        def _send():
+            try:
+                rid = send_report("Ручная отправка лога пользователем")
+                append_log(f"✓ Отчёт отправлен на сервер (ID: {rid}).")
+                root.after(0, lambda r=rid: messagebox.showinfo("Horizon Realm Launcher", f"Отчёт отправлен!\nID: {r}"))
+            except Exception as exc:
+                msg = str(exc) or repr(exc)
+                append_log(f"Не удалось отправить отчёт: {msg}")
+                root.after(0, lambda m=msg: messagebox.showerror("Horizon Realm Launcher", f"Ошибка отправки отчёта:\n{m}"))
+        threading.Thread(target=_send, daemon=True).start()
+
     sync_btn = tk.Button(foot, text="Обновить клиент и моды", bg="#252c3b", fg=TEXT, font=("Segoe UI", 10), relief="flat", padx=14, pady=9)
     sync_btn.pack(side="left")
+
+    report_btn = tk.Button(foot, text="Отправить отчёт", bg="#252c3b", fg=MUTED, font=("Segoe UI", 9), relief="flat", padx=12, pady=9, command=manual_report)
+    report_btn.pack(side="left", padx=(8, 0))
 
     manifest_holder: dict = {}
 
@@ -632,7 +675,21 @@ def run_gui() -> int:
             except Exception as exc:
                 err_msg = str(exc) or repr(exc)
                 append_log(f"ОШИБКА: {err_msg}")
-                root.after(0, lambda m=err_msg: messagebox.showerror("Horizon Realm Launcher", m))
+
+                def _ask_report(m=err_msg):
+                    if messagebox.askyesno("Horizon Realm Launcher", f"{m}\n\nОтправить отчёт об ошибке на сервер?"):
+                        def _send_bg():
+                            try:
+                                rid = send_report(m)
+                                append_log(f"✓ Отчёт отправлен (ID: {rid}).")
+                                root.after(0, lambda r=rid: messagebox.showinfo("Horizon Realm Launcher", f"Отчёт отправлен!\nID: {r}"))
+                            except Exception as rexc:
+                                rmsg = str(rexc) or repr(rexc)
+                                append_log(f"Ошибка отправки отчёта: {rmsg}")
+                                root.after(0, lambda rm=rmsg: messagebox.showerror("Horizon Realm Launcher", f"Не удалось отправить отчёт:\n{rm}"))
+                        threading.Thread(target=_send_bg, daemon=True).start()
+
+                root.after(0, _ask_report)
             finally:
                 root.after(0, lambda: (play_btn.configure(state="normal"), sync_btn.configure(state="normal")))
 
