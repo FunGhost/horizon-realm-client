@@ -31,7 +31,7 @@ import zipfile
 from pathlib import Path
 
 MANIFEST_URL = "https://mc.bms-creator.ru/packs/manifest.json"
-APP_VERSION = "0.1.1"
+APP_VERSION = "0.1.2"
 USER_AGENT = f"HorizonRealmLauncher/{APP_VERSION}"
 
 
@@ -188,6 +188,67 @@ def find_existing_prepared_resources(mc_dir: str, mc_version: str) -> Path | Non
     return None
 
 
+def fetch_official_server_jar(mc_dir: Path, mc_version: str, log_cb) -> Path | None:
+    """Downloads the pinned server.jar directly from Mojang's official URL listed in the player's version JSON."""
+    cache_jar = DATA_DIR / "cache" / f"server-{mc_version}.jar"
+    cache_jar.parent.mkdir(parents=True, exist_ok=True)
+    server_url = ""
+    server_sha1 = ""
+
+    ver_json = mc_dir / "versions" / mc_version / f"{mc_version}.json"
+    if ver_json.is_file():
+        try:
+            data = json.loads(ver_json.read_text(encoding="utf-8"))
+            srv = (data.get("downloads") or {}).get("server") or {}
+            server_url = srv.get("url", "")
+            server_sha1 = srv.get("sha1", "")
+        except Exception:
+            pass
+
+    if not server_url:
+        try:
+            manifest = fetch_json("https://piston-meta.mojang.com/mc/game/version_manifest_v2.json", timeout=15)
+            for v in manifest.get("versions") or []:
+                if v.get("id") == mc_version and v.get("url"):
+                    meta = fetch_json(v["url"], timeout=15)
+                    srv = (meta.get("downloads") or {}).get("server") or {}
+                    server_url = srv.get("url", "")
+                    server_sha1 = srv.get("sha1", "")
+                    break
+        except Exception as exc:
+            log_cb(f"WARN: не удалось получить ссылку на server.jar: {exc}")
+
+    if not server_url:
+        return None
+
+    def _sha1_ok(p: Path) -> bool:
+        if not p.is_file():
+            return False
+        if not server_sha1:
+            return p.stat().st_size > 1_000_000
+        h = hashlib.sha1()
+        with p.open("rb") as f:
+            for chunk in iter(lambda: f.read(65536), b""):
+                h.update(chunk)
+        return h.hexdigest().lower() == server_sha1.lower()
+
+    if _sha1_ok(cache_jar):
+        log_cb(f"Используется кэшированный server-{mc_version}.jar")
+        return cache_jar
+
+    log_cb(f"Загрузка официального server-{mc_version}.jar с Mojang…")
+    tmp = cache_jar.with_suffix(".jar.part")
+    req = urllib.request.Request(server_url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(req, timeout=120) as resp, tmp.open("wb") as f:
+        shutil.copyfileobj(resp, f)
+    if not _sha1_ok(tmp):
+        tmp.unlink(missing_ok=True)
+        raise RuntimeError(f"Ошибка проверки SHA-1 для server-{mc_version}.jar")
+    tmp.replace(cache_jar)
+    log_cb(f"server-{mc_version}.jar готов.")
+    return cache_jar
+
+
 def ensure_prepared_resources(client_bin: Path, mc_dir: str, mc_version: str, log_cb) -> Path:
     existing = find_existing_prepared_resources(mc_dir, mc_version)
     if existing:
@@ -217,6 +278,10 @@ def ensure_prepared_resources(client_bin: Path, mc_dir: str, mc_version: str, lo
         "--root", str(client_bin.parent),
         "--output", str(out_dir),
     ]
+    if not is_prism:
+        srv_jar = fetch_official_server_jar(mp, mc_version, log_cb)
+        if srv_jar:
+            cmd += ["--server-jar", str(srv_jar)]
     log_cb(f"Первый запуск: подготовка ресурсов Minecraft {mc_version} (30–90 сек)…")
     log_cb(" ".join(cmd))
     kwargs: dict = {
@@ -500,8 +565,9 @@ def run_gui() -> int:
                     append_log(f"Запуск: {' '.join(args)}")
                     subprocess.Popen(args, cwd=str(GAME_DIR))
             except Exception as exc:
-                append_log(f"ОШИБКА: {exc}")
-                root.after(0, lambda: messagebox.showerror("Horizon Realm Launcher", str(exc)))
+                err_msg = str(exc) or repr(exc)
+                append_log(f"ОШИБКА: {err_msg}")
+                root.after(0, lambda m=err_msg: messagebox.showerror("Horizon Realm Launcher", m))
             finally:
                 root.after(0, lambda: (play_btn.configure(state="normal"), sync_btn.configure(state="normal")))
 
