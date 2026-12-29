@@ -2,7 +2,7 @@
   "schema_version": 1,
   "project": "Horizon Realm",
   "channel": "stable",
-  "updated_at": "2026-12-29T19:12:02Z",
+  "updated_at": "2026-12-29T19:28:41Z",
   "server_address": "mc.bms-creator.ru:25565",
   "portal_url": "https://mc.bms-creator.ru",
   "status_api": "https://mc.bms-creator.ru/api/status",
@@ -133,5 +133,11 @@
       "sha256": "",
       "note": "Отключён: релиз 1.0.0 собран под 26.3 (f00125f6), не совместим с 26.4.1."
     }
-  ]
+  ],
+  "launcher": {
+    "version": "0.1.3",
+    "url": "https://github.com/FunGhost/horizon-realm-client/releases/download/launcher-v0.1.3/HorizonRealmLauncher.exe",
+    "sha256": "42218712eb2ce7c375af78721d934e007b9ab5d57e131ecd09e2b0ea1370bc32",
+    "size": 12040002
+  }
 }
