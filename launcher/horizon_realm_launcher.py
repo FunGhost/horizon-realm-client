@@ -31,7 +31,7 @@ import zipfile
 from pathlib import Path
 
 MANIFEST_URL = "https://mc.bms-creator.ru/packs/manifest.json"
-APP_VERSION = "0.1.2"
+APP_VERSION = "0.1.3"
 USER_AGENT = f"HorizonRealmLauncher/{APP_VERSION}"
 
 
@@ -115,6 +115,66 @@ def detect_platform_key() -> str:
     if sys_name == "windows":
         return "windows-x64"
     return "linux-x64"
+
+
+def parse_version(v: str) -> tuple[int, ...]:
+    nums = []
+    for part in v.strip().lstrip("v").split("."):
+        digits = "".join(ch for ch in part if ch.isdigit())
+        nums.append(int(digits) if digits else 0)
+    while len(nums) < 3:
+        nums.append(0)
+    return tuple(nums[:3])
+
+
+def maybe_self_update(manifest: dict, log_cb, on_exit) -> bool:
+    """Downloads, SHA-256-verifies, swaps, and relaunches HorizonRealmLauncher.exe when manifest has a newer version."""
+    if os.name != "nt" or not getattr(sys, "frozen", False) or "--skip-update" in sys.argv:
+        return False
+    info = manifest.get("launcher") or {}
+    remote_ver = str(info.get("version") or "").strip()
+    url = str(info.get("url") or "").strip()
+    expected = str(info.get("sha256") or "").strip().lower()
+    if not remote_ver or not url or not expected:
+        return False
+    if parse_version(remote_ver) <= parse_version(APP_VERSION):
+        return False
+
+    cur_exe = Path(sys.executable).resolve()
+    new_exe = cur_exe.with_suffix(".exe.new")
+    log_cb(f"Найдено обновление лаунчера v{APP_VERSION} → v{remote_ver}. Загрузка…")
+    download_file(url, new_exe, expected_sha256=expected)
+
+    pid = os.getpid()
+    bat_path = Path(os.environ.get("TEMP") or str(cur_exe.parent)) / "hrm_self_update.bat"
+    bat = (
+        "@echo off\r\n"
+        "setlocal\r\n"
+        f":wait\r\n"
+        f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul\r\n'
+        "if not errorlevel 1 (\r\n"
+        "  timeout /t 1 /nobreak >nul\r\n"
+        "  goto wait\r\n"
+        ")\r\n"
+        "set tries=0\r\n"
+        ":swap\r\n"
+        f'move /y "{new_exe}" "{cur_exe}" >nul 2>&1\r\n'
+        "if errorlevel 1 (\r\n"
+        "  set /a tries+=1\r\n"
+        "  if %tries% LSS 15 (\r\n"
+        "    timeout /t 1 /nobreak >nul\r\n"
+        "    goto swap\r\n"
+        "  )\r\n"
+        ")\r\n"
+        f'start "" "{cur_exe}" --skip-update\r\n'
+        'del "%~f0"\r\n'
+    )
+    bat_path.write_text(bat, encoding="utf-8")
+    log_cb(f"Установка обновления v{remote_ver} и перезапуск…")
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
+    subprocess.Popen(["cmd", "/c", str(bat_path)], creationflags=flags, close_fds=True)
+    on_exit()
+    return True
 
 
 def parse_sha256sums(text: str, asset_name: str) -> str:
@@ -527,6 +587,11 @@ def run_gui() -> int:
             rp = (m.get("resourcepack") or {}).get("filename", "—")
             mods_on = sum(1 for x in (m.get("mods") or []) if x.get("enabled"))
             append_log(f"Манифест загружен: {m.get('server_address')} · ресурспак: {rp} · авто-модов: {mods_on}")
+            try:
+                if maybe_self_update(m, append_log, lambda: root.after(300, root.destroy)):
+                    return
+            except Exception as uexc:
+                append_log(f"WARN: автообновление пропущено ({uexc})")
         except Exception as exc:
             root.after(0, lambda: (status_var.set("○ Ошибка сети"), status_lbl.configure(fg=ERR)))
             append_log(f"Ошибка загрузки статуса: {exc}")
