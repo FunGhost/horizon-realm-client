@@ -31,7 +31,7 @@ import zipfile
 from pathlib import Path
 
 MANIFEST_URL = "https://mc.bms-creator.ru/packs/manifest.json"
-APP_VERSION = "0.1.4"
+APP_VERSION = "0.1.5"
 USER_AGENT = f"HorizonRealmLauncher/{APP_VERSION}"
 
 
@@ -141,38 +141,53 @@ def maybe_self_update(manifest: dict, log_cb, on_exit) -> bool:
         return False
 
     cur_exe = Path(sys.executable).resolve()
-    new_exe = cur_exe.with_suffix(".exe.new")
+    new_exe = cur_exe.with_name(cur_exe.name + ".new")
     log_cb(f"Найдено обновление лаунчера v{APP_VERSION} → v{remote_ver}. Загрузка…")
     download_file(url, new_exe, expected_sha256=expected)
 
-    pid = os.getpid()
-    bat_path = Path(os.environ.get("TEMP") or str(cur_exe.parent)) / "hrm_self_update.bat"
-    bat = (
-        "@echo off\r\n"
-        "setlocal\r\n"
-        f":wait\r\n"
-        f'tasklist /FI "PID eq {pid}" 2>nul | find "{pid}" >nul\r\n'
-        "if not errorlevel 1 (\r\n"
-        "  timeout /t 1 /nobreak >nul\r\n"
-        "  goto wait\r\n"
-        ")\r\n"
-        "set tries=0\r\n"
-        ":swap\r\n"
-        f'move /y "{new_exe}" "{cur_exe}" >nul 2>&1\r\n'
-        "if errorlevel 1 (\r\n"
-        "  set /a tries+=1\r\n"
-        "  if %tries% LSS 15 (\r\n"
-        "    timeout /t 1 /nobreak >nul\r\n"
-        "    goto swap\r\n"
-        "  )\r\n"
-        ")\r\n"
-        f'start "" "{cur_exe}" --skip-update\r\n'
-        'del "%~f0"\r\n'
+    # Bulletproof Windows self-updater using PowerShell (no cmd timeout stdin bug, handles PyInstaller onefile bootloader!)
+    log_file = DATA_DIR / "self_update.log"
+    ps_path = DATA_DIR / "hrm_self_update.ps1"
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    ps_cur = str(cur_exe).replace("'", "''")
+    ps_new = str(new_exe).replace("'", "''")
+    ps_log = str(log_file).replace("'", "''")
+    ps_script = (
+        f"$ErrorActionPreference = 'Continue'\r\n"
+        f"$cur = '{ps_cur}'\r\n"
+        f"$new = '{ps_new}'\r\n"
+        f"$log = '{ps_log}'\r\n"
+        f"Add-Content -Path $log -Value \"[$(Get-Date -Format o)] Updating to v{remote_ver}: $new -> $cur\"\r\n"
+        f"Start-Sleep -Milliseconds 1200\r\n"
+        f"$ok = $false\r\n"
+        f"for ($i = 0; $i -lt 30; $i++) {{\r\n"
+        f"  try {{\r\n"
+        f"    Copy-Item -LiteralPath $new -Destination $cur -Force -ErrorAction Stop\r\n"
+        f"    $ok = $true\r\n"
+        f"    break\r\n"
+        f"  }} catch {{\r\n"
+        f"    Add-Content -Path $log -Value \"[try $i] $($_.Exception.Message)\"\r\n"
+        f"    Start-Sleep -Milliseconds 800\r\n"
+        f"  }}\r\n"
+        f"}}\r\n"
+        f"if ($ok) {{\r\n"
+        f"  Remove-Item -LiteralPath $new -Force -ErrorAction SilentlyContinue\r\n"
+        f"  Add-Content -Path $log -Value \"[OK] Swapped cleanly, relaunching...\"\r\n"
+        f"  Start-Process -FilePath $cur -ArgumentList '--skip-update' -WorkingDirectory (Split-Path $cur -Parent)\r\n"
+        f"}} else {{\r\n"
+        f"  Add-Content -Path $log -Value \"[FAIL] Could not replace $cur\"\r\n"
+        f"}}\r\n"
+        f"Remove-Item -LiteralPath $MyInvocation.MyCommand.Path -Force -ErrorAction SilentlyContinue\r\n"
     )
-    bat_path.write_text(bat, encoding="utf-8")
+    ps_path.write_text(ps_script, encoding="utf-8-sig")
     log_cb(f"Установка обновления v{remote_ver} и перезапуск…")
-    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) | getattr(subprocess, "DETACHED_PROCESS", 0)
-    subprocess.Popen(["cmd", "/c", str(bat_path)], creationflags=flags, close_fds=True)
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    subprocess.Popen(
+        ["powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", str(ps_path)],
+        creationflags=flags,
+        cwd=str(DATA_DIR),
+        close_fds=True,
+    )
     on_exit()
     return True
 
@@ -379,7 +394,7 @@ def ensure_prepared_resources(client_bin: Path, mc_dir: str, mc_version: str, lo
 def find_horizon_binary() -> Path | None:
     if not CLIENT_DIR.is_dir():
         return None
-    names = ["horizon-client.exe", "horizon-client"] if os.name == "nt" else ["horizon-client"]
+    names = ["horizon-client.exe", "horizon-engine.exe", "horizon-client", "horizon-engine"] if os.name == "nt" else ["horizon-client", "horizon-engine"]
     for name in names:
         for fp in CLIENT_DIR.rglob(name):
             if fp.is_file():
