@@ -2,7 +2,7 @@
   "schema_version": 1,
   "project": "Horizon Realm",
   "channel": "stable",
-  "updated_at": "2026-12-29T19:53:45Z",
+  "updated_at": "2026-12-29T20:03:50Z",
   "server_address": "mc.bms-creator.ru:25565",
   "portal_url": "https://mc.bms-creator.ru",
   "status_api": "https://mc.bms-creator.ru/api/status",
@@ -148,9 +148,9 @@
     }
   ],
   "launcher": {
-    "version": "0.1.4",
-    "url": "https://github.com/FunGhost/horizon-realm-client/releases/download/launcher-v0.1.4/HorizonRealmLauncher.exe",
-    "sha256": "905b89588d4c5a77cf7c23645df9593760da87e4d0a2695558541c64b1a17415",
-    "size": 12041934
+    "version": "0.1.5",
+    "url": "https://github.com/FunGhost/horizon-realm-client/releases/download/launcher-v0.1.5/HorizonRealmLauncher.exe",
+    "sha256": "d8daa1ba9b6ca830a0cdbebd4bdde4c06c60e0efbeb06963e309aba75b9b2eda",
+    "size": 12042467
   }
 }
