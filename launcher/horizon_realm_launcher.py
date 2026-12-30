@@ -32,7 +32,7 @@ import zipfile
 from pathlib import Path
 
 MANIFEST_URL = "https://mc.bms-creator.ru/packs/manifest.json"
-APP_VERSION = "0.1.6"
+APP_VERSION = "0.1.7"
 USER_AGENT = f"HorizonRealmLauncher/{APP_VERSION}"
 
 
@@ -487,19 +487,18 @@ def _parse_existing_servers_dat(path: Path) -> list[dict[str, object]]:
 
 
 def ensure_servers_dat(manifest: dict, log_cb) -> None:
-    """Bakes both Horizon Realm Network and standalone Castle Defense into in-game servers.dat."""
+    """Bakes the unified Horizon Realm network server into in-game servers.dat."""
     main_addr = str(manifest.get("server_address") or "mc.bms-creator.ru:25565")
-    castle_addr = str(manifest.get("castle_direct_address") or "mc.bms-creator.ru:25568")
+    retired_addr = str(manifest.get("castle_direct_address") or "mc.bms-creator.ru:25568").lower()
     targets = [
-        {"name": "Horizon Realm (Сеть: Хаб, RPG, OneBlock, Hardcore)", "ip": main_addr, "acceptTextures": 1},
-        {"name": "Castle Defense (Отдельная игра · Свои блоки и UI)", "ip": castle_addr, "acceptTextures": 1},
+        {"name": "Horizon Realm (Хаб · RPG · OneBlock · Castle Defense · Hardcore)", "ip": main_addr, "acceptTextures": 1},
     ]
     servers_path = GAME_DIR / "servers.dat"
     existing = _parse_existing_servers_dat(servers_path)
-    target_ips = {t["ip"].lower() for t in targets}
+    skip_ips = {t["ip"].lower() for t in targets} | {retired_addr, "mc.bms-creator.ru:25568"}
     merged: list[dict[str, object]] = list(targets)
     for e in existing:
-        if str(e.get("ip", "")).lower() not in target_ips:
+        if str(e.get("ip", "")).lower() not in skip_ips:
             merged.append(e)
 
     # Encode uncompressed NBT compound {servers: [TAG_Compound...]}
@@ -520,10 +519,10 @@ def ensure_servers_dat(manifest: dict, log_cb) -> None:
 
     servers_path.parent.mkdir(parents=True, exist_ok=True)
     servers_path.write_bytes(bytes(buf))
-    log_cb(f"Встроенные серверы записаны в servers.dat: {main_addr}, {castle_addr}")
+    log_cb(f"Встроенный сервер записан в servers.dat: {main_addr}")
 
 
-def sync_all(manifest: dict, log_cb, progress_cb=None, include_client: bool = True, castle_mode: bool = False) -> Path | None:
+def sync_all(manifest: dict, log_cb, progress_cb=None, include_client: bool = True) -> Path | None:
     """Synchronize horizon-client, resourcepack, and all enabled mods with strict SHA-256 checks."""
     state = load_json(STATE_PATH, {"client_sha256": "", "mods": {}, "resourcepack_sha256": ""})
     MODS_DIR.mkdir(parents=True, exist_ok=True)
@@ -581,16 +580,9 @@ def sync_all(manifest: dict, log_cb, progress_cb=None, include_client: bool = Tr
             log_cb("Resourcepack is up to date.")
 
     # 3. Managed mods (.hmod) — adds new, updates changed, disables removed!
-    # In castle_mode=True, ALSO installs standalone side="both" castle_mods (custom blocks/items/recipes).
-    # In castle_mode=False, cleanly omits castle_mods so Velocity worlds never fail content checks!
     managed_mods: dict[str, str] = {}
     mods_txt_lines: list[str] = []
     mod_entries = list(manifest.get("mods") or [])
-    if castle_mode:
-        for cm in (manifest.get("castle_mods") or []):
-            cm_copy = dict(cm)
-            cm_copy["enabled"] = True
-            mod_entries.append(cm_copy)
 
     for mod in mod_entries:
         mid = mod.get("id", "").strip()
@@ -608,19 +600,19 @@ def sync_all(manifest: dict, log_cb, progress_cb=None, include_client: bool = Tr
         managed_mods[fname] = expected
         mods_txt_lines.append(f"mod.{mid}:true")
 
-    # Remove old managed mods no longer present/enabled in current mode
+    # Remove old managed mods no longer present/enabled in manifest
     for old_fname in list((state.get("mods") or {}).keys()):
         if old_fname not in managed_mods:
             old_fp = MODS_DIR / old_fname
             if old_fp.is_file():
                 old_fp.unlink()
-                log_cb(f"Removed mod for other mode: {old_fname}")
+                log_cb(f"Removed retired mod: {old_fname}")
 
     (GAME_DIR / "horizon-mods.txt").write_text("\n".join(mods_txt_lines) + ("\n" if mods_txt_lines else ""), encoding="utf-8")
     ensure_servers_dat(manifest, log_cb)
     state["mods"] = managed_mods
     save_json(STATE_PATH, state)
-    log_cb(f"Mods synced ({'Castle Defense' if castle_mode else 'Network'}): {len(managed_mods)} active.")
+    log_cb(f"Mods synced: {len(managed_mods)} active.")
     return client_bin
 
 
@@ -654,7 +646,7 @@ def run_gui() -> int:
 
     root = tk.Tk()
     root.title(f"Horizon Realm Launcher v{APP_VERSION}")
-    root.geometry("740x510")
+    root.geometry("680x500")
     root.configure(bg=BG)
     root.resizable(False, False)
 
@@ -716,10 +708,8 @@ def run_gui() -> int:
     # Footer buttons
     foot = tk.Frame(root, bg=BG, padx=24, pady=14)
     foot.pack(fill="x")
-    play_btn = tk.Button(foot, text="ИГРАТЬ (Сеть)", bg=ACCENT, fg="#111318", font=("Segoe UI", 11, "bold"), relief="flat", padx=20, pady=8, cursor="hand2")
+    play_btn = tk.Button(foot, text="ИГРАТЬ", bg=ACCENT, fg="#111318", font=("Segoe UI", 12, "bold"), relief="flat", padx=32, pady=8, cursor="hand2")
     play_btn.pack(side="right")
-    castle_btn = tk.Button(foot, text="CASTLE DEFENSE", bg="#e86a4a", fg="#ffffff", font=("Segoe UI", 11, "bold"), relief="flat", padx=18, pady=8, cursor="hand2")
-    castle_btn.pack(side="right", padx=(0, 8))
 
     def send_report(err_text: str) -> str:
         m = manifest_holder.get("data") or {}
@@ -792,26 +782,22 @@ def run_gui() -> int:
         cfg["mc_dir"] = mc_var.get().strip()
         save_json(CONFIG_PATH, cfg)
 
-    def do_sync(and_launch: bool, castle_mode: bool = False):
+    def do_sync(and_launch: bool):
         persist_cfg()
         play_btn.configure(state="disabled")
-        castle_btn.configure(state="disabled")
         sync_btn.configure(state="disabled")
 
         def worker():
             try:
                 m = manifest_holder.get("data") or fetch_json(cfg.get("manifest_url") or MANIFEST_URL)
                 manifest_holder["data"] = m
-                client_bin = sync_all(m, append_log, progress_cb=set_progress, include_client=True, castle_mode=castle_mode)
+                client_bin = sync_all(m, append_log, progress_cb=set_progress, include_client=True)
                 root.after(0, lambda: prog.configure(value=100))
                 if and_launch:
                     if not client_bin:
                         raise RuntimeError("Не найден бинарник horizon-client после распаковки.")
                     nick = nick_var.get().strip() or "Player"
-                    if castle_mode:
-                        addr = m.get("castle_direct_address", "mc.bms-creator.ru:25568")
-                    else:
-                        addr = m.get("server_address", "mc.bms-creator.ru:25565")
+                    addr = m.get("server_address", "mc.bms-creator.ru:25565")
                     mc_ver = m.get("horizon", {}).get("minecraft_version", "26.4.1")
                     mc_dir = mc_var.get().strip()
                     res_dir = ensure_prepared_resources(client_bin, mc_dir, mc_ver, append_log)
@@ -822,7 +808,7 @@ def run_gui() -> int:
                         "--game-dir", str(GAME_DIR),
                         "--resources", str(res_dir),
                     ]
-                    append_log(f"Запуск ({'Castle Defense' if castle_mode else 'Сеть'}): {' '.join(args)}")
+                    append_log(f"Запуск: {' '.join(args)}")
                     subprocess.Popen(args, cwd=str(GAME_DIR))
             except Exception as exc:
                 err_msg = str(exc) or repr(exc)
@@ -843,13 +829,12 @@ def run_gui() -> int:
 
                 root.after(0, _ask_report)
             finally:
-                root.after(0, lambda: (play_btn.configure(state="normal"), castle_btn.configure(state="normal"), sync_btn.configure(state="normal")))
+                root.after(0, lambda: (play_btn.configure(state="normal"), sync_btn.configure(state="normal")))
 
         threading.Thread(target=worker, daemon=True).start()
 
-    sync_btn.configure(command=lambda: do_sync(False, False))
-    play_btn.configure(command=lambda: do_sync(True, False))
-    castle_btn.configure(command=lambda: do_sync(True, True))
+    sync_btn.configure(command=lambda: do_sync(False))
+    play_btn.configure(command=lambda: do_sync(True))
 
     threading.Thread(target=refresh_status, daemon=True).start()
     root.mainloop()
